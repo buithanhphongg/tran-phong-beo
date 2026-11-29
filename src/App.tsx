@@ -548,7 +548,7 @@ export const App: React.FC = () => {
                   </label>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
                   {wrongIds.length > 0 && (
                     <button
                       onClick={handleRetryWrongOnly}
@@ -575,15 +575,32 @@ export const App: React.FC = () => {
                     {shuffled ? 'Đang trộn câu' : 'Trộn câu hỏi'}
                   </button>
 
-                  <button
-                    onClick={handleResetScope}
-                    className="btn btn-outline"
-                    style={{ padding: '7px 12px', fontSize: '13px' }}
-                    title="Làm lại các câu trong phần này"
-                  >
-                    <RotateCcw size={15} />
-                    Làm lại phần này
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
+                    <button
+                      onClick={handleResetScope}
+                      className="btn btn-outline"
+                      style={{ padding: '7px 12px', fontSize: '13px' }}
+                      title="Làm lại các câu trong phần này"
+                    >
+                      <RotateCcw size={15} />
+                      Làm lại phần này
+                    </button>
+
+                    <button
+                      onClick={goNext}
+                      disabled={currentIdx + 1 >= activeQuestions.length}
+                      className="btn btn-primary"
+                      style={{
+                        padding: '7px 14px',
+                        fontSize: '13px',
+                        opacity: currentIdx + 1 >= activeQuestions.length ? 0.5 : 1
+                      }}
+                      title="Chuyển sang câu tiếp theo (vị trí cố định)"
+                    >
+                      Câu tiếp theo
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
                 </div>
               </div>
 
