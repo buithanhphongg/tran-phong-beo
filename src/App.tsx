@@ -24,7 +24,8 @@ import {
 
 const bank = rawBank as QuestionBank;
 
-const STORAGE_KEY = 'azota_cnxhkh_study_v1';
+const STORAGE_KEY = 'azota_cnxhkh_study_v2';
+const LEGACY_STORAGE_KEY = 'azota_cnxhkh_study_v1';
 
 interface SavedState {
   answers: Record<string, AnswerRecord>;
@@ -35,20 +36,30 @@ interface SavedState {
 
 function loadSavedState(): SavedState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
+    const rawV2 = localStorage.getItem(STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
       return {
         answers: parsed.answers || {},
         wrongIds: Array.isArray(parsed.wrongIds) ? parsed.wrongIds : [],
         darkMode: Boolean(parsed.darkMode),
-        autoNextOnCorrect: parsed.autoNextOnCorrect !== undefined ? Boolean(parsed.autoNextOnCorrect) : true
+        autoNextOnCorrect: Boolean(parsed.autoNextOnCorrect)
+      };
+    }
+    const rawV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (rawV1) {
+      const parsed = JSON.parse(rawV1);
+      return {
+        answers: parsed.answers || {},
+        wrongIds: Array.isArray(parsed.wrongIds) ? parsed.wrongIds : [],
+        darkMode: Boolean(parsed.darkMode),
+        autoNextOnCorrect: false
       };
     }
   } catch {
     // ignore storage errors
   }
-  return { answers: {}, wrongIds: [], darkMode: false, autoNextOnCorrect: true };
+  return { answers: {}, wrongIds: [], darkMode: false, autoNextOnCorrect: false };
 }
 
 export const App: React.FC = () => {
@@ -67,6 +78,7 @@ export const App: React.FC = () => {
   const [autoNextOnCorrect, setAutoNextOnCorrect] = useState<boolean>(initial.autoNextOnCorrect);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showMobilePalette, setShowMobilePalette] = useState<boolean>(false);
+  const [wrongSessionIds, setWrongSessionIds] = useState<string[] | null>(null);
 
   // Sync theme
   useEffect(() => {
@@ -89,7 +101,8 @@ export const App: React.FC = () => {
   const activeQuestions = useMemo<QuizQuestion[]>(() => {
     let list: QuizQuestion[];
     if (selectedScope === -1) {
-      const wrongSet = new Set(wrongIds);
+      const targetList = wrongSessionIds ?? wrongIds;
+      const wrongSet = new Set(targetList);
       list = bank.questions.filter((q) => wrongSet.has(q.id));
     } else if (selectedScope === 0) {
       list = [...bank.questions];
@@ -120,7 +133,7 @@ export const App: React.FC = () => {
     }
 
     return list;
-  }, [selectedScope, wrongIds, shuffled, shuffleSeed, studyMode, searchQuery]);
+  }, [selectedScope, wrongIds, wrongSessionIds, shuffled, shuffleSeed, studyMode, searchQuery]);
 
   // Keep currentIdx within bounds
   useEffect(() => {
@@ -217,9 +230,32 @@ export const App: React.FC = () => {
 
   // Switch scope cleanly
   const handleSwitchScope = (scopeId: number) => {
+    if (scopeId === -1) {
+      setWrongSessionIds([...wrongIds]);
+    } else {
+      setWrongSessionIds(null);
+    }
     setSelectedScope(scopeId);
     setCurrentIdx(0);
     setSearchQuery('');
+  };
+
+  // Retry ONLY the wrong questions (clear answers only for wrongIds and enter quiz mode)
+  const handleRetryWrongOnly = () => {
+    const targetIds = wrongIds.length > 0 ? [...wrongIds] : [];
+    if (targetIds.length === 0) return;
+    setWrongSessionIds(targetIds);
+    setAnswers((prev) => {
+      const copy = { ...prev };
+      for (const id of targetIds) {
+        delete copy[id];
+      }
+      return copy;
+    });
+    setSelectedScope(-1);
+    setStudyMode('quiz');
+    setCurrentIdx(0);
+    setShowMobilePalette(false);
   };
 
   // Keyboard shortcuts (A/B/C/D or 1/2/3/4, ArrowLeft/ArrowRight, Enter)
@@ -512,7 +548,19 @@ export const App: React.FC = () => {
                   </label>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {wrongIds.length > 0 && (
+                    <button
+                      onClick={handleRetryWrongOnly}
+                      className="btn btn-danger-soft"
+                      style={{ padding: '7px 12px', fontSize: '13px' }}
+                      title="Chỉ làm lại những câu đã trả lời sai, giữ nguyên kết quả các câu đúng"
+                    >
+                      <RotateCcw size={15} />
+                      Làm lại chỉ {wrongIds.length} câu sai
+                    </button>
+                  )}
+
                   <button
                     onClick={() => {
                       setShuffled(!shuffled);
@@ -703,6 +751,41 @@ export const App: React.FC = () => {
                       >
                         {currentQuestion.explanation}
                       </div>
+
+                      <div
+                        style={{
+                          marginTop: '14px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'flex-end',
+                          gap: '10px',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        {currentIdx + 1 < activeQuestions.length ? (
+                          <button
+                            onClick={goNext}
+                            className="btn btn-primary"
+                            style={{ padding: '10px 20px', fontSize: '14.5px' }}
+                          >
+                            {currentAnswer.isCorrect
+                              ? 'Sang câu tiếp theo'
+                              : 'Đã hiểu, sang câu tiếp theo'}
+                            <ChevronRight size={18} />
+                          </button>
+                        ) : (
+                          wrongIds.length > 0 && (
+                            <button
+                              onClick={handleRetryWrongOnly}
+                              className="btn btn-danger-soft"
+                              style={{ padding: '10px 18px', fontSize: '14px' }}
+                            >
+                              <RotateCcw size={16} />
+                              Làm lại chỉ {wrongIds.length} câu đã sai
+                            </button>
+                          )
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -769,28 +852,41 @@ export const App: React.FC = () => {
                   </p>
                 </div>
 
-                <div style={{ position: 'relative', minWidth: '250px', flex: '1 1 250px', maxWidth: '340px' }}>
-                  <Search
-                    size={16}
-                    color="var(--text-muted)"
-                    style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
-                  />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Tìm câu hỏi theo từ khóa..."
-                    style={{
-                      width: '100%',
-                      padding: '9px 12px 9px 36px',
-                      borderRadius: '10px',
-                      border: '1.5px solid var(--border)',
-                      background: 'var(--bg-subtle)',
-                      color: 'var(--text-primary)',
-                      fontSize: '13.5px',
-                      outline: 'none'
-                    }}
-                  />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', flex: '1 1 280px', justifyContent: 'flex-end' }}>
+                  {wrongIds.length > 0 && (
+                    <button
+                      onClick={handleRetryWrongOnly}
+                      className="btn btn-danger-soft"
+                      style={{ padding: '9px 14px', fontSize: '13.5px' }}
+                    >
+                      <RotateCcw size={15} />
+                      Làm lại chỉ {wrongIds.length} câu sai
+                    </button>
+                  )}
+
+                  <div style={{ position: 'relative', minWidth: '220px', flex: '1 1 220px', maxWidth: '320px' }}>
+                    <Search
+                      size={16}
+                      color="var(--text-muted)"
+                      style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
+                    />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Tìm câu hỏi theo từ khóa..."
+                      style={{
+                        width: '100%',
+                        padding: '9px 12px 9px 36px',
+                        borderRadius: '10px',
+                        border: '1.5px solid var(--border)',
+                        background: 'var(--bg-subtle)',
+                        color: 'var(--text-primary)',
+                        fontSize: '13.5px',
+                        outline: 'none'
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -899,15 +995,27 @@ export const App: React.FC = () => {
               })}
             </div>
 
-            {wrongIds.length > 0 && selectedScope !== -1 && (
-              <button
-                onClick={() => handleSwitchScope(-1)}
-                className="btn btn-danger-soft"
-                style={{ width: '100%', marginTop: '16px', fontSize: '13px' }}
-              >
-                <Flame size={16} />
-                Ôn lại ngay {wrongIds.length} câu làm sai
-              </button>
+            {wrongIds.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '16px' }}>
+                {selectedScope !== -1 && (
+                  <button
+                    onClick={() => handleSwitchScope(-1)}
+                    className="btn btn-outline"
+                    style={{ width: '100%', fontSize: '13px' }}
+                  >
+                    <Flame size={16} color="var(--danger)" />
+                    Xem lại {wrongIds.length} câu làm sai
+                  </button>
+                )}
+                <button
+                  onClick={handleRetryWrongOnly}
+                  className="btn btn-danger-soft"
+                  style={{ width: '100%', fontSize: '13px' }}
+                >
+                  <RotateCcw size={16} />
+                  Làm lại chỉ {wrongIds.length} câu đã sai
+                </button>
+              </div>
             )}
           </aside>
         )}
@@ -972,6 +1080,19 @@ export const App: React.FC = () => {
                 );
               })}
             </div>
+
+            {wrongIds.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '14px' }}>
+                <button
+                  onClick={handleRetryWrongOnly}
+                  className="btn btn-danger-soft"
+                  style={{ width: '100%', fontSize: '13.5px' }}
+                >
+                  <RotateCcw size={16} />
+                  Làm lại chỉ {wrongIds.length} câu đã sai
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
